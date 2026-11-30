@@ -12,3 +12,11 @@ Agent 搭建：创建“测试用例生成助手”，通过编写结构化 Prom
 <img width="1412" height="633" alt="image" src="https://github.com/user-attachments/assets/48260338-6cf5-482d-b908-e565426ade57" />
 
 执行结果：
+<img width="1055" height="636" alt="屏幕截图 2026-11-30 205322" src="https://github.com/user-attachments/assets/5ef31b25-ab3b-481a-9141-b693ad672c39" />
+<img width="1004" height="616" alt="屏幕截图 2026-11-30 205333" src="https://github.com/user-attachments/assets/019c7e54-651f-4845-87f5-af9d3d227639" />
+<img width="999" height="655" alt="屏幕截图 2026-11-30 205344" src="https://github.com/user-attachments/assets/aec873ca-4507-4521-9f15-a7372bd41b75" />
+<img width="961" height="682" alt="屏幕截图 2026-11-30 205355" src="https://github.com/user-attachments/assets/808dca9b-b99b-473c-b2a5-b6d43c4be66f" />
+<img width="985" height="653" alt="屏幕截图 2026-11-30 205415" src="https://github.com/user-attachments/assets/095474c8-7fd7-4586-b3fa-693047ebd609" />
+<img width="1013" height="540" alt="屏幕截图 2026-11-30 205422" src="https://github.com/user-attachments/assets/68e03198-fb0d-4d67-a08a-c90c69aa2784" />
+
+
