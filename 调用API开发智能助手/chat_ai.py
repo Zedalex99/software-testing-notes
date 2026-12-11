@@ -7,7 +7,7 @@ client = OpenAI(
 
 print("=== AI 助手已启动 (输入 'quit' 退出) ===")
 
-# 用一个列表来保存聊天记录（这就是 AI 的“记忆”）
+# 用一个列表来保存聊天记录
 messages = [
     {"role": "system", "content": "你是一个专业的软件测试工程师助理，说话简洁硬核。"}
 ]
