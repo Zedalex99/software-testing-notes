@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <title>我的流式 AI 助手</title>
+    <style>
+        body { font-family: sans-serif; max-width: 600px; margin: 50px auto; }
+        #output { white-space: pre-wrap; border: 1px solid #ccc; padding: 10px; min-height: 100px; margin-bottom: 10px; background: #f9f9f9;}
+        input, button { padding: 10px; font-size: 16px; }
+    </style>
+</head>
+<body>
+    <h2>测试流式输出 (流式打字机)</h2>
+
+    <div id="output">等待提问...</div>
+
+    <input type="text" id="userInput" placeholder="请输入问题..." style="width: 70%;">
+    <button onclick="sendMessage()">发送</button>
+
+    <script>
+        // 后端地址单独拎出来，以后换端口/部署到服务器只改这一行
+        const API_BASE = 'http://127.0.0.1:8000';
+
+        async function sendMessage() {
+            const input = document.getElementById('userInput').value.trim();
+            const outputDiv = document.getElementById('output');
+
+            if (!input) {
+                outputDiv.innerText = '请先输入问题';
+                return;
+            }
+
+            outputDiv.innerText = "正在思考..."; // 清空上次内容
+
+            let response;
+            try {
+                // 这里就是向你的 FastAPI 发送 POST 请求
+                response = await fetch(API_BASE + '/chat', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ message: input })
+                });
+            } catch (err) {
+                // 后端没启动 / 端口不对，会走到这里
+                outputDiv.innerText = '请求失败：' + err.message + '\n（检查 uvicorn 是否已启动）';
+                return;
+            }
+
+            // 后端返回 4xx/5xx 时，body 是 JSON 错误信息，不是流
+            if (!response.ok) {
+                const detail = await response.json().catch(() => ({}));
+                outputDiv.innerText = '接口返回 ' + response.status + '：' + (detail.detail || '未知错误');
+                return;
+            }
+
+            // 重点：用 reader 接收流式数据
+            const reader = response.body.getReader();
+            const decoder = new TextDecoder('utf-8');
+            outputDiv.innerText = ""; // 清空等待文字，准备接收
+
+            while (true) {
+                // 每次读一点数据
+                const { done, value } = await reader.read();
+                if (done) break;
+
+                // 把数据解码成文字，并追加到页面上
+                const text = decoder.decode(value, { stream: true });
+                outputDiv.innerText += text;
+            }
+        }
+
+        // 回车直接发送，省得每次点按钮
+        document.getElementById('userInput').addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') sendMessage();
+        });
+    </script>
+</body>
+</html>
