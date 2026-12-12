@@ -1,0 +1,36 @@
+name: api-test
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: 拉取代码
+        uses: actions/checkout@v4
+
+      - name: 准备 Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: 安装依赖
+        run: pip install -r 接口自动化测试/requirements.txt
+
+      - name: 执行接口自动化用例
+        working-directory: 接口自动化测试
+        run: pytest --alluredir=allure-results
+
+      - name: 上传 Allure 结果
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: allure-results
+          path: 接口自动化测试/allure-results
+          if-no-files-found: ignore
