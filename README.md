@@ -9,7 +9,7 @@
 
 | 目录 | 内容 | 关键点 |
 | --- | --- | --- |
-| [接口自动化测试](./接口自动化测试) | FastAPI 流式接口 + pytest 用例 + CI | **核心模块**，14 条用例，13 通过 1 跳过，GitHub Actions 每次提交自动跑 |
+| [接口自动化测试](./接口自动化测试) | RAG 智能助手（ChromaDB 检索 + 流式输出）+ pytest 用例 + CI | **核心模块**，16 条用例，15 通过 1 跳过，GitHub Actions 每次提交自动跑 |
 | [Fiddler抓包实战](./Fiddler抓包实战) | 移动端抓包、证书安装、断点篡改 | 代理配置、HTTPS 解密、请求参数断点修改 |
 | [Apifox测试](./Apifox测试) | 天气查询接口测试配置 | JSONPath 断言、环境变量参数化、多城市数据切换 |
 | [调用API开发智能助手](./调用API开发智能助手) | LLM 调用的命令行脚本 | `messages` 列表维护多轮上下文记忆 |
@@ -27,26 +27,29 @@
 **3. 代码自动化能力** —— 同样的场景用 pytest 重写成可入 CI 的用例：
 夹具管理、参数化、上游打桩、Allure 报告、GitHub Actions 流水线。
 
-**4. 服务端理解能力** —— 不只测别人写的接口，自己也用 FastAPI 写一个：
-流式输出、CORS、Pydantic 校验、超时与限流兜底。知道接口怎么实现，才知道该测哪里。
+**4. 服务端理解能力** —— 不只测别人写的接口，自己也用 FastAPI + ChromaDB 搭一个 RAG 服务：
+向量检索、防幻觉 Prompt、流式输出、CORS、超时与限流兜底。知道接口怎么实现，才知道该测哪里。
 
 **5. AI 提效能力** —— 用 Coze 搭「测试用例生成助手」，把等价类、边界值这些方法
 写成约束塞进 Prompt，让 AI 产出的用例是能直接用的表格，而不是一堆废话。
 
 ## 核心模块：接口自动化测试
 
-一个带流式输出的 FastAPI 服务，配套完整接口测试用例与持续集成。
+一个带**向量检索（RAG）与流式输出**的 FastAPI 服务，配套完整接口测试用例与持续集成。
 
 ```python
-# 流式返回：前端能一段一段地"打字"
-response = await client.chat.completions.create(model=..., messages=..., stream=True)
+# 1. 检索：把问题丢进向量库找最相关的片段
+results = get_collection().query(query_texts=[question], n_results=2)
+
+# 2. 流式作答：前端能一段一段地"打字"
+response = await client.chat.completions.create(model=..., messages=[{"role": "user", "content": prompt}], stream=True)
 return StreamingResponse(generate(), media_type="text/plain")
 ```
 
-- **14 条用例**，覆盖正常流、参数校验、上游异常、跨域四层
-- 上游调用默认打桩，**没有 API Key 的 CI 环境也能全绿**
+- **16 条用例**，覆盖检索层、正常流、参数校验、上游异常、跨域五个层面
+- 向量库与上游调用默认打桩，**没有 API Key、不下载 embedding 模型的 CI 环境也能全绿**
 - 真实链路用 `pytest -m live` 单独验证
-- 配套 `index.html` 打字机页面，双击就能看到流式效果
+- 配套 `index.html` 打字机页面，双击就能看到流式效果；`test_rag.py` 可单独观察检索命中情况
 
 用例覆盖矩阵与设计取舍见 [接口自动化测试/README.md](./接口自动化测试/README.md)。
 
@@ -74,10 +77,11 @@ software-testing-notes/
 ├── .github/workflows/
 │   └── api-test.yml              # CI：push 即跑 pytest 并归档 Allure 结果
 ├── 接口自动化测试/
-│   ├── server.py                 # FastAPI 服务：/health、/chat（流式）
+│   ├── server.py                 # FastAPI 服务：/health、/chat（RAG 检索 + 流式）
 │   ├── index.html                # 打字机前端，验证流式效果
-│   ├── conftest.py               # pytest 夹具
-│   ├── tests/test_chat_api.py    # 14 条接口用例
+│   ├── test_rag.py               # 向量库最小 demo：灌数据 + 检索
+│   ├── conftest.py               # pytest 夹具（向量库与上游打桩）
+│   ├── tests/test_chat_api.py    # 16 条接口用例
 │   ├── requirements.txt
 │   └── .env.example
 ├── Fiddler抓包实战/
@@ -91,7 +95,7 @@ software-testing-notes/
 
 ## 技术栈
 
-Python · pytest · FastAPI · Pydantic · Apifox · Fiddler · Allure · GitHub Actions · DeepSeek API · Coze
+Python · pytest · FastAPI · Pydantic · ChromaDB · Apifox · Fiddler · Allure · GitHub Actions · DeepSeek API · Coze
 
 ---
 

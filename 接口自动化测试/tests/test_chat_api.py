@@ -1,15 +1,16 @@
 """
-/chat 流式接口自动化用例。
+/chat 流式 RAG 接口自动化用例。
 
 分层：
 - 可用性：/health
+- 检索层：检索结果是否进 Prompt、n_results 是否按配置下发、检索为空时的兜底文案
 - 正常流：分片内容能拼成完整文本，Content-Type 为 text/plain
-- 参数校验：空串、超长、缺字段 → 422
+- 参数校验：空串、超长、缺字段、类型错误 → 422
 - 上游异常：超时 → 504，限流 → 502，无 Key → 503
 - 跨域：普通请求与 OPTIONS 预检都要带 CORS 头
-- 联调：有真实 Key 才跑（默认跳过）
+- 联调：有真实 Key 时才跑（默认跳过）
 
-全部用例默认不联网：上游用假客户端打桩，CI 里没有 Key 也能全绿。
+全部用例默认不联网：向量库与上游都打桩，CI 里没有 Key 也能全绿。
 """
 
 import httpx
@@ -34,15 +35,15 @@ class _Chunk:
         self.choices = [_Choice(content)]
 
 
-def make_fake_client(parts):
-    """返回一个假的 AsyncOpenAI 客户端，create() 给出可被 async for 迭代的分片流。"""
-
+def make_fake_client(parts, captured=None):
     async def _stream():
         for p in parts:
             yield _Chunk(p)
 
     class _Completions:
         async def create(self, **kwargs):
+            if captured is not None:
+                captured.update(kwargs)
             return _stream()
 
     class _Chat:
@@ -76,54 +77,62 @@ def test_health_returns_ok(client):
     assert resp.json()["status"] == "ok"
 
 
+# ---------------- 检索层 ----------------
+
+def test_retrieval_result_is_injected_into_prompt(client, monkeypatch, offline_env):
+    import server
+
+    captured = {}
+    monkeypatch.setattr(server, "get_client", lambda: make_fake_client(["ok"], captured))
+
+    client.post("/chat", json={"message": "去上海出差住宿能报多少"})
+
+    prompt = captured["messages"][0]["content"]
+    # 检索到的资料必须原样进 Prompt
+    for doc in offline_env.docs:
+        assert doc in prompt
+    assert "去上海出差住宿能报多少" in prompt
+    assert "绝对不要自己编造" in prompt
+    assert "【参考资料】" in prompt
+
+
+def test_retrieval_uses_configured_top_k(client, offline_env):
+    client.post("/chat", json={"message": "住宿标准"})
+    assert offline_env.last_query["n_results"] == 2
+    assert offline_env.last_query["query_texts"] == ["住宿标准"]
+
+
+def test_empty_retrieval_falls_back_to_explicit_marking(client, monkeypatch):
+    import server
+
+    empty = type("Empty", (), {"query": lambda self, **kw: {"documents": [[]]}})()
+    monkeypatch.setattr(server, "get_collection", lambda: empty)
+
+    captured = {}
+    monkeypatch.setattr(server, "get_client", lambda: make_fake_client(["不知道"], captured))
+
+    resp = client.post("/chat", json={"message": "公司年会在哪开"})
+
+    assert resp.status_code == 200
+    assert "未检索到任何相关资料" in captured["messages"][0]["content"]
+
+
 # ---------------- 正常流式返回 ----------------
 
 def test_chat_returns_plain_text_stream(client, monkeypatch):
     import server
 
-    monkeypatch.setattr(server, "get_client", lambda: make_fake_client(["你", "好", "，测试"]))
+    monkeypatch.setattr(server, "get_client", lambda: make_fake_client(["600", " 元"]))
 
-    resp = client.post("/chat", json={"message": "说出三个字"})
+    resp = client.post("/chat", json={"message": "上海住宿标准"})
 
     assert resp.status_code == 200
     assert resp.headers["content-type"].startswith("text/plain")
-    # 分片按顺序拼接，顺序不能乱、内容不能丢
-    assert resp.text == "你好，测试"
-
-
-def test_chat_sends_user_message_to_model(client, monkeypatch):
-    import server
-
-    captured = {}
-
-    def _factory():
-        class _Completions:
-            async def create(self, **kwargs):
-                captured.update(kwargs)
-
-                async def _stream():
-                    yield _Chunk("ok")
-
-                return _stream()
-
-        class _Chat:
-            completions = _Completions()
-
-        class _Client:
-            chat = _Chat()
-
-        return _Client()
-
-    monkeypatch.setattr(server, "get_client", _factory)
-
-    client.post("/chat", json={"message": "什么是等价类划分"})
-
-    assert captured["stream"] is True
-    assert captured["messages"] == [{"role": "user", "content": "什么是等价类划分"}]
+    assert resp.text == "600 元"
 
 
 def test_chat_empty_chunks_do_not_break_stream(client, monkeypatch):
-    """上游偶尔会返回 delta.content 为 None 的空分片，不能让前端收到 'None'。"""
+    """上游偶发返回 delta.content 为 None，不能让前端收到 'None'。"""
     import server
 
     monkeypatch.setattr(server, "get_client", lambda: make_fake_client(["a", None, "b"]))
@@ -175,7 +184,7 @@ def test_chat_upstream_rate_limited_returns_502(client, monkeypatch):
 
 
 def test_chat_missing_api_key_returns_503(client):
-    # conftest 的兜底夹具已清掉 DEEPSEEK_API_KEY，这里直接验证 503
+    # conftest 的 offline_env 已清掉 DEEPSEEK_API_KEY，这里直接验证 503
     resp = client.post("/chat", json={"message": "hi"})
     assert resp.status_code == 503
     assert "DEEPSEEK_API_KEY" in resp.json()["detail"]
@@ -209,6 +218,6 @@ def test_cors_preflight_allows_post(client):
     reason="未配置真实 DEEPSEEK_API_KEY，跳过联调用例",
 )
 def test_chat_live_stream(client):
-    resp = client.post("/chat", json={"message": "用一句话说明什么是边界值分析"})
+    resp = client.post("/chat", json={"message": "去上海出差住宿标准是多少"})
     assert resp.status_code == 200
     assert len(resp.text) > 0
