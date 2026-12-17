@@ -13,7 +13,9 @@
 | `multi_agent_test.py` | 三个 Agent 协作：需求分析 → 用例编写 → 评审打回重写 | 需要 |
 | `tool_mcp_demo.py` | 同上，并补上 Agent 调用本地工具 + 工具安全测试 | 需要 |
 | `eval_ai_system.py` | LLM 裁判（LLM-as-a-Judge）四维打分，输出 Markdown 报告 | 需要 |
-| `rules.txt` | 公司制度知识库原文，一行一条，供 RAG 检索使用 | — |
+
+知识库原文只有一份，放在 [`../接口自动化测试/rules.txt`](../接口自动化测试/rules.txt)，由 `server.py` 直接读取——
+这里不再复制第二份，避免两处内容漂移。
 
 ## 四层可测的东西
 

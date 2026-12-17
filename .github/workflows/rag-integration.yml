@@ -1,0 +1,38 @@
+name: rag-integration
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  real-retrieval:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: 拉取代码
+        uses: actions/checkout@v4
+
+      - name: 准备 Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: 安装依赖
+        run: pip install -r 接口自动化测试/requirements.txt
+
+      - name: 缓存 ChromaDB embedding 模型
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/chroma
+          key: chroma-onnx-minilm-${{ runner.os }}
+
+      - name: 真实检索集成用例
+        working-directory: 接口自动化测试
+        env:
+          RUN_RAG_INTEGRATION: "1"
+        # 不打桩：真跑 ChromaDB 检索 + 距离阈值逻辑。
+        # 模型拉不下来时用例会 skip 而不是 fail，避免把网络问题当成代码缺陷。
+        run: pytest -v tests/test_rag_integration.py

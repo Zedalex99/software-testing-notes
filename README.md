@@ -1,6 +1,7 @@
 # software-testing-notes
 
 [![api-test](https://github.com/Zedalex99/software-testing-notes/actions/workflows/api-test.yml/badge.svg)](https://github.com/Zedalex99/software-testing-notes/actions/workflows/api-test.yml)
+[![rag-integration](https://github.com/Zedalex99/software-testing-notes/actions/workflows/rag-integration.yml/badge.svg)](https://github.com/Zedalex99/software-testing-notes/actions/workflows/rag-integration.yml)
 [![ai-eval](https://github.com/Zedalex99/software-testing-notes/actions/workflows/ai-eval.yml/badge.svg)](https://github.com/Zedalex99/software-testing-notes/actions/workflows/ai-eval.yml)
 
 软件测试求职作品集。不是理论笔记，每个目录都是能跑、能复现的实操记录。
@@ -22,7 +23,7 @@
 | 2 | 接口工具/断言 | [Apifox测试](./Apifox测试) | JSONPath 断言、环境变量参数化、多城市数据切换，把手工调试固化成可重复用例 |
 | 3 | Pytest 自动化 + CI | [接口自动化测试](./接口自动化测试) | 夹具管理、参数化、上游打桩、Allure 报告、GitHub Actions 每次 push 自动跑 |
 | 4 | FastAPI 后端靶场 | [接口自动化测试](./接口自动化测试) · [调用API开发智能助手](./调用API开发智能助手) · [FastAPI接口测试](./FastAPI接口测试) | 从命令行脚本到 Web 服务：Pydantic 校验、CORS、401/429/超时兜底、流式输出 |
-| 5 | RAG 知识库与防幻觉 | [接口自动化测试](./接口自动化测试) · [AI应用与评测/rules.txt](./AI应用与评测/rules.txt) | ChromaDB 向量检索 + 防幻觉 Prompt：查不到就说查不到，不许编 |
+| 5 | RAG 知识库与防幻觉 | [接口自动化测试](./接口自动化测试) | `rules.txt` 按行读入 ChromaDB，检索片段拼进 Prompt；防幻觉三层约束，距离阈值可配（实测后默认关） |
 | 6 | Multi-Agent 协作与工具安全校验 | [AI应用与评测](./AI应用与评测) | 三个角色互相评审打回；工具侧做路径穿越、长度上限、后缀白名单的边界防御 |
 | 7 | AI 自动化评测 | [AI应用与评测](./AI应用与评测) | `assert ==` 失效后怎么测：输出契约正则、注入检测、LLM 裁判四维打分 |
 
@@ -33,7 +34,10 @@
 一个带**向量检索（RAG）与流式输出**的 FastAPI 服务，配套完整接口用例与持续集成。
 
 ```python
-# 1. 检索：把问题丢进向量库找最相关的片段
+# 0. 知识库：rules.txt 一行一条，读不到退回内置常量
+KNOWLEDGE = load_knowledge(Path(__file__).parent / "rules.txt")
+
+# 1. 检索：把问题丢进向量库找最相关的片段，超阈值的丢掉
 results = get_collection().query(query_texts=[question], n_results=2)
 
 # 2. 流式作答：前端能一段一段地"打字"
@@ -41,10 +45,15 @@ response = await client.chat.completions.create(model=..., messages=[...], strea
 return StreamingResponse(generate(), media_type="text/plain")
 ```
 
-- **16 条用例**，覆盖检索层、正常流、参数校验、上游异常、跨域五个层面
+- **16 条离线用例 + 9 条真实检索集成用例**，覆盖知识库加载、检索层、阈值过滤、正常流、参数校验、上游异常、跨域
 - 向量库与上游调用默认打桩，**没有 API Key、不下载 embedding 模型的 CI 环境也能全绿**
-- 真实链路用 `pytest -m live` 单独验证
+- 真实链路用 `pytest -m live` / `RUN_RAG_INTEGRATION=1` 单独验证，各自一个 CI 作业
+- 知识库外置为 `rules.txt`，改资料不用改代码；文件缺失自动退回内置资料
 - 配套 `index.html` 打字机页面，双击就能看到流式效果；`test_rag.py` 可单独观察检索命中情况
+
+**关于距离阈值**：机制做了（`RAG_MAX_DISTANCE`，超阈值视为没查到），但实测后默认关闭——
+Chroma 默认的英文 embedding 下，库外问题（0.34）反而比合法问题（0.46）距离更近，
+不存在能切开的阈值。完整实测数据见 [接口自动化测试/README.md](./接口自动化测试/README.md#距离阈值实测为什么默认关闭)。
 
 用例覆盖矩阵与设计取舍见 [接口自动化测试/README.md](./接口自动化测试/README.md)。
 
@@ -80,7 +89,15 @@ cd software-testing-notes
 ```bash
 cd 接口自动化测试
 pip install -r requirements.txt
-pytest                    # 全量 16 条
+pytest                    # 全量离线：15 passed / 10 skipped
+```
+
+**真实向量检索集成用例（不需要 Key，要下 80MB 模型）：**
+
+```bash
+cd 接口自动化测试
+RUN_RAG_INTEGRATION=1 pytest -v tests/test_rag_integration.py
+# Windows PowerShell: $env:RUN_RAG_INTEGRATION="1"; pytest -v tests/test_rag_integration.py
 ```
 
 **AI 评测用例（不需要 Key）：**
@@ -102,14 +119,17 @@ python 接口自动化测试/server.py    # 然后打开 index.html
 ```
 software-testing-notes/
 ├── .github/workflows/
-│   ├── api-test.yml              # CI：push 即跑接口用例并归档 Allure 结果
+│   ├── api-test.yml              # CI：push 即跑离线用例并归档 Allure 结果
+│   ├── rag-integration.yml       # CI：push 即跑真实向量检索集成用例
 │   └── ai-eval.yml               # CI：push 即跑 AI 评测用例（Ubuntu + Python 3.11）
 ├── 接口自动化测试/                 # 核心模块一：FastAPI RAG 服务 + pytest + CI
-│   ├── server.py                 # /health、/chat（向量检索 + 防幻觉 Prompt + 流式）
+│   ├── server.py                 # /health、/chat（rules.txt + 向量检索 + 防幻觉 + 流式）
+│   ├── rules.txt                 # 知识库原文，一行一条，缺文件自动退回内置常量
 │   ├── index.html                # 打字机前端，验证流式效果
 │   ├── test_rag.py               # 向量库最小 demo：灌数据 + 检索
 │   ├── conftest.py               # pytest 夹具（向量库与上游打桩）
-│   ├── tests/test_chat_api.py    # 16 条接口用例
+│   ├── tests/test_chat_api.py    # 16 条离线接口用例
+│   ├── tests/test_rag_integration.py  # 9 条真实检索集成用例（默认跳过）
 │   ├── requirements.txt
 │   └── .env.example
 ├── AI应用与评测/                   # 核心模块二：AI 系统怎么测
@@ -117,7 +137,6 @@ software-testing-notes/
 │   ├── multi_agent_test.py       # 三 Agent 协作，评审打回重写
 │   ├── tool_mcp_demo.py          # Agent 调工具 + 工具边界测试
 │   ├── eval_ai_system.py         # LLM 裁判四维打分，输出评测报告
-│   ├── rules.txt                 # 知识库原文，一行一条
 │   └── README.md
 ├── Fiddler抓包实战/                # 抓包与协议
 ├── Apifox测试/
