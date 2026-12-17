@@ -1,0 +1,28 @@
+name: ai-eval
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: 拉取代码
+        uses: actions/checkout@v4
+
+      - name: 准备 Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: 安装依赖
+        run: pip install pytest requests
+
+      - name: 执行 AI 评测用例
+        working-directory: "AI应用与评测"
+        run: pytest -v test_ai_eval.py

@@ -1,0 +1,32 @@
+# ===== 密钥与环境 =====
+.env
+.env.local
+*.env
+
+# ===== Python =====
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+env/
+
+# ===== 测试产物 =====
+.pytest_cache/
+allure-results/
+allure-report/
+.coverage
+htmlcov/
+
+# ===== 运行产物（脚本执行后生成，不入库）=====
+cases.txt
+test_ok.txt
+test_empty.txt
+test_long.txt
+AI_Agent_评测报告.md
+
+# ===== 编辑器与系统 =====
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
